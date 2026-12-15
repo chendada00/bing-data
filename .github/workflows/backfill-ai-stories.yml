@@ -34,6 +34,12 @@ on:
         default: ''
         type: string
 
+      ai_model:
+        description: '本次执行使用的模型名称，例如 gpt-4o、deepseek-chat'
+        required: true
+        default: ''
+        type: string
+
 permissions:
   contents: write
 
@@ -54,16 +60,14 @@ jobs:
       END_DATE: ${{ github.event.inputs.end_date || '' }}
       FORCE: ${{ github.event.inputs.force || 'false' }}
       MAX_ITEMS: ${{ github.event.inputs.max_items || '5' }}
-      API_CONFIG: ${{ github.event.inputs.api_config || '' }}
 
-      # 新增的加密 JSON Secret。
-      # 留空时，脚本继续使用旧 AI 配置。
+      API_CONFIG: ${{ github.event.inputs.api_config || '' }}
+      AI_MODEL: ${{ github.event.inputs.ai_model || '' }}
+
       AI_BACKFILL_CONFIG: ${{ secrets.AI_BACKFILL_CONFIG }}
 
-      # 保持原有 AI 配置，供旧逻辑及 useExisting 使用。
       AI_API_KEY: ${{ secrets.AI_API_KEY }}
       AI_BASE_URL: ${{ vars.AI_BASE_URL || 'https://api.chatanywhere.org/v1' }}
-      AI_MODEL: ${{ vars.AI_MODEL }}
 
     steps:
       - name: 检出 bing-data 仓库
@@ -117,6 +121,10 @@ jobs:
             exit 1
           fi
 
+          if [[ -z "${AI_MODEL//[[:space:]]/}" ]]; then
+            echo "::error::必须填写 AI 模型名称 ai_model"
+            exit 1
+          fi
           echo "输入校验通过。"
           echo "日期范围：${START_DATE:-不限} 至 ${END_DATE:-不限}"
           echo "强制重新生成：${FORCE:-false}"
@@ -126,6 +134,7 @@ jobs:
           else
             echo "API 配置选择：$API_CONFIG"
           fi
+          echo "本次使用模型：$AI_MODEL"
 
       - name: 安装依赖
         run: |
