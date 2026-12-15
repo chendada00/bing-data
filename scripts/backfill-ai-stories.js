@@ -4,13 +4,13 @@
 /**
  * 历史壁纸 AI 解读回填
  *
- * AI_BACKFILL_CONFIG 未配置：
- *   保持原有 AI_API_KEY / AI_BASE_URL / AI_MODEL 逻辑
+ * API_CONFIG 未配置：
+ *   使用原有 AI_API_KEY / AI_BASE_URL / AI_MODEL 环境变量
  *
- * AI_BACKFILL_CONFIG 已配置：
- *   解析 JSON 并通过 MODEL_CONFIG 选择模型配置
- *   MODEL_CONFIG 为空时使用 JSON.default
- *   useExisting=true 时复用原有 AI 环境变量
+ * API_CONFIG 已配置：
+ *   从 AI_BACKFILL_CONFIG.providers 中选择 API 配置
+ *   API 配置只包含名称、API 地址和 API Key
+ *   实际调用模型统一使用 AI_MODEL 环境变量
  *
  * - 日期倒序
  * - 默认成功补充 5 条，硬上限 30
@@ -76,18 +76,18 @@ function validateDate(value, name) {
  *   model: object | null
  * }
  */
+
 function resolveAIConfig() {
   const requestedName = String(
-    process.env.MODEL_CONFIG || ''
+    process.env.API_CONFIG || ''
   ).trim()
 
-  // 未手动选择模型：使用 bingupdate 原有配置。
-  // 不再解析 JSON，也不再读取 JSON.default。
+  // 未选择 API 配置，使用原有环境变量。
   if (!requestedName) {
     return {
       configured: false,
       name: 'bingupdate',
-      model: null
+      config: null
     }
   }
 
@@ -97,7 +97,7 @@ function resolveAIConfig() {
 
   if (!rawConfig) {
     throw new Error(
-      '已指定 MODEL_CONFIG，但 AI_BACKFILL_CONFIG 未配置'
+      '已指定 API_CONFIG，但 AI_BACKFILL_CONFIG 未配置'
     )
   }
 
@@ -122,24 +122,24 @@ function resolveAIConfig() {
   }
 
   if (
-    !Array.isArray(config.models) ||
-    config.models.length === 0
+    !Array.isArray(config.providers) ||
+    config.providers.length === 0
   ) {
     throw new Error(
-      'AI_BACKFILL_CONFIG.models 必须是非空数组'
+      'AI_BACKFILL_CONFIG.providers 必须是非空数组'
     )
   }
 
   const names = new Set()
 
-  for (const item of config.models) {
+  for (const item of config.providers) {
     if (
       !item ||
       typeof item !== 'object' ||
       Array.isArray(item)
     ) {
       throw new Error(
-        'models 中的每个配置必须是对象'
+        'providers 中的每个配置必须是对象'
       )
     }
 
@@ -149,105 +149,389 @@ function resolveAIConfig() {
 
     if (!name) {
       throw new Error(
-        '模型配置缺少 name'
+        'API 配置缺少 name'
       )
     }
 
     if (names.has(name)) {
       throw new Error(
-        `模型配置名称重复：${name}`
+        `API 配置名称重复：${name}`
       )
     }
 
     names.add(name)
   }
 
-  const selected = config.models.find(
+  const selected = config.providers.find(
     item => String(item.name).trim() === requestedName
   )
 
   if (!selected) {
     throw new Error(
-      `找不到指定的模型配置：${requestedName}`
+      `找不到指定的 API 配置：${requestedName}`
     )
   }
 
-  // useExisting 模型不需要独立 API 配置。
+  // 复用已有环境变量配置。
   if (selected.useExisting === true) {
     return {
       configured: true,
       name: requestedName,
-      model: selected
+      config: selected
     }
   }
 
+  // 校验 API 地址。
   if (
     typeof selected.baseUrl !== 'string' ||
     !selected.baseUrl.trim()
   ) {
     throw new Error(
-      `模型 ${requestedName} 缺少 baseUrl`
+      `API 配置 ${requestedName} 缺少 baseUrl`
     )
   }
 
+  // 校验 API Key。
   if (
     typeof selected.apiKey !== 'string' ||
     !selected.apiKey.trim()
   ) {
     throw new Error(
-      `模型 ${requestedName} 缺少 apiKey`
-    )
-  }
-
-  if (
-    typeof selected.model !== 'string' ||
-    !selected.model.trim()
-  ) {
-    throw new Error(
-      `模型 ${requestedName} 缺少 model`
+      `API 配置 ${requestedName} 缺少 apiKey`
     )
   }
 
   let parsedUrl
 
   try {
-    parsedUrl = new URL(
-      selected.baseUrl
-    )
+    parsedUrl = new URL(selected.baseUrl)
   } catch {
     throw new Error(
-      `模型 ${requestedName} 的 baseUrl 无效`
+      `API 配置 ${requestedName} 的 baseUrl 无效`
     )
   }
 
   if (
-    !['http:', 'https:'].includes(
-      parsedUrl.protocol
-    )
+    !['http:', 'https:'].includes(parsedUrl.protocol)
   ) {
     throw new Error(
-      `模型 ${requestedName} 的 baseUrl 只允许 HTTP/HTTPS`
+      `API 配置 ${requestedName} 的 baseUrl 只允许 HTTP/HTTPS`
     )
   }
 
   return {
     configured: true,
     name: requestedName,
-    model: selected
+    config: selected
   }
 }
 
-/**
- * 应用所选配置到 AI_* 环境变量。
- *
- * generateWallpaperStory() 每次调用时读取这些环境变量。
- */
+function resolveAIConfig() {
+  const requestedName = String(
+    process.env.API_CONFIG || ''
+  ).trim()
+
+  // 未选择 API 配置，使用原有环境变量。
+  if (!requestedName) {
+    return {
+      configured: false,
+      name: 'bingupdate',
+      config: null
+    }
+  }
+
+  const rawConfig = String(
+    process.env.AI_BACKFILL_CONFIG || ''
+  ).trim()
+
+  if (!rawConfig) {
+    throw new Error(
+      '已指定 API_CONFIG，但 AI_BACKFILL_CONFIG 未配置'
+    )
+  }
+
+  let config
+
+  try {
+    config = JSON.parse(rawConfig)
+  } catch (error) {
+    throw new Error(
+      `AI_BACKFILL_CONFIG JSON 解析失败：${error.message}`
+    )
+  }
+
+  if (
+    !config ||
+    typeof config !== 'object' ||
+    Array.isArray(config)
+  ) {
+    throw new Error(
+      'AI_BACKFILL_CONFIG 必须是 JSON 对象'
+    )
+  }
+
+  if (
+    !Array.isArray(config.providers) ||
+    config.providers.length === 0
+  ) {
+    throw new Error(
+      'AI_BACKFILL_CONFIG.providers 必须是非空数组'
+    )
+  }
+
+  const names = new Set()
+
+  for (const item of config.providers) {
+    if (
+      !item ||
+      typeof item !== 'object' ||
+      Array.isArray(item)
+    ) {
+      throw new Error(
+        'providers 中的每个配置必须是对象'
+      )
+    }
+
+    const name = String(
+      item.name || ''
+    ).trim()
+
+    if (!name) {
+      throw new Error(
+        'API 配置缺少 name'
+      )
+    }
+
+    if (names.has(name)) {
+      throw new Error(
+        `API 配置名称重复：${name}`
+      )
+    }
+
+    names.add(name)
+  }
+
+  const selected = config.providers.find(
+    item => String(item.name).trim() === requestedName
+  )
+
+  if (!selected) {
+    throw new Error(
+      `找不到指定的 API 配置：${requestedName}`
+    )
+  }
+
+  // 复用已有环境变量配置。
+  if (selected.useExisting === true) {
+    return {
+      configured: true,
+      name: requestedName,
+      config: selected
+    }
+  }
+
+  // 校验 API 地址。
+  if (
+    typeof selected.baseUrl !== 'string' ||
+    !selected.baseUrl.trim()
+  ) {
+    throw new Error(
+      `API 配置 ${requestedName} 缺少 baseUrl`
+    )
+  }
+
+  // 校验 API Key。
+  if (
+    typeof selected.apiKey !== 'string' ||
+    !selected.apiKey.trim()
+  ) {
+    throw new Error(
+      `API 配置 ${requestedName} 缺少 apiKey`
+    )
+  }
+
+  let parsedUrl
+
+  try {
+    parsedUrl = new URL(selected.baseUrl)
+  } catch {
+    throw new Error(
+      `API 配置 ${requestedName} 的 baseUrl 无效`
+    )
+  }
+
+  if (
+    !['http:', 'https:'].includes(parsedUrl.protocol)
+  ) {
+    throw new Error(
+      `API 配置 ${requestedName} 的 baseUrl 只允许 HTTP/HTTPS`
+    )
+  }
+
+  return {
+    configured: true,
+    name: requestedName,
+    config: selected
+  }
+}
+
+function resolveAIConfig() {
+  const requestedName = String(
+    process.env.API_CONFIG || ''
+  ).trim()
+
+  // 未选择 API 配置，使用原有环境变量。
+  if (!requestedName) {
+    return {
+      configured: false,
+      name: 'bingupdate',
+      config: null
+    }
+  }
+
+  const rawConfig = String(
+    process.env.AI_BACKFILL_CONFIG || ''
+  ).trim()
+
+  if (!rawConfig) {
+    throw new Error(
+      '已指定 API_CONFIG，但 AI_BACKFILL_CONFIG 未配置'
+    )
+  }
+
+  let config
+
+  try {
+    config = JSON.parse(rawConfig)
+  } catch (error) {
+    throw new Error(
+      `AI_BACKFILL_CONFIG JSON 解析失败：${error.message}`
+    )
+  }
+
+  if (
+    !config ||
+    typeof config !== 'object' ||
+    Array.isArray(config)
+  ) {
+    throw new Error(
+      'AI_BACKFILL_CONFIG 必须是 JSON 对象'
+    )
+  }
+
+  if (
+    !Array.isArray(config.providers) ||
+    config.providers.length === 0
+  ) {
+    throw new Error(
+      'AI_BACKFILL_CONFIG.providers 必须是非空数组'
+    )
+  }
+
+  const names = new Set()
+
+  for (const item of config.providers) {
+    if (
+      !item ||
+      typeof item !== 'object' ||
+      Array.isArray(item)
+    ) {
+      throw new Error(
+        'providers 中的每个配置必须是对象'
+      )
+    }
+
+    const name = String(
+      item.name || ''
+    ).trim()
+
+    if (!name) {
+      throw new Error(
+        'API 配置缺少 name'
+      )
+    }
+
+    if (names.has(name)) {
+      throw new Error(
+        `API 配置名称重复：${name}`
+      )
+    }
+
+    names.add(name)
+  }
+
+  const selected = config.providers.find(
+    item => String(item.name).trim() === requestedName
+  )
+
+  if (!selected) {
+    throw new Error(
+      `找不到指定的 API 配置：${requestedName}`
+    )
+  }
+
+  // 复用已有环境变量配置。
+  if (selected.useExisting === true) {
+    return {
+      configured: true,
+      name: requestedName,
+      config: selected
+    }
+  }
+
+  // 校验 API 地址。
+  if (
+    typeof selected.baseUrl !== 'string' ||
+    !selected.baseUrl.trim()
+  ) {
+    throw new Error(
+      `API 配置 ${requestedName} 缺少 baseUrl`
+    )
+  }
+
+  // 校验 API Key。
+  if (
+    typeof selected.apiKey !== 'string' ||
+    !selected.apiKey.trim()
+  ) {
+    throw new Error(
+      `API 配置 ${requestedName} 缺少 apiKey`
+    )
+  }
+
+  let parsedUrl
+
+  try {
+    parsedUrl = new URL(selected.baseUrl)
+  } catch {
+    throw new Error(
+      `API 配置 ${requestedName} 的 baseUrl 无效`
+    )
+  }
+
+  if (
+    !['http:', 'https:'].includes(parsedUrl.protocol)
+  ) {
+    throw new Error(
+      `API 配置 ${requestedName} 的 baseUrl 只允许 HTTP/HTTPS`
+    )
+  }
+
+  return {
+    configured: true,
+    name: requestedName,
+    config: selected
+  }
+}
+
+
+
 function applyAIConfig(resolved) {
   if (!resolved.configured) {
-    // MODEL_CONFIG 留空，使用 bingupdate 原有配置。
+    // 使用 bingupdate 原有配置。
     if (!process.env.AI_API_KEY) {
       throw new Error(
-        '缺少 AI_API_KEY；请配置 bingupdate 原有 Secret'
+        '缺少 AI_API_KEY；请配置原有 Secret'
       )
     }
 
@@ -262,12 +546,13 @@ function applyAIConfig(resolved) {
     return
   }
 
-  const modelConfig = resolved.model
+  const apiConfig = resolved.config
 
-  if (modelConfig.useExisting === true) {
+  // 复用原有环境变量配置。
+  if (apiConfig.useExisting === true) {
     if (!process.env.AI_API_KEY) {
       throw new Error(
-        `模型配置 ${resolved.name} 使用原有 AI 配置，但 AI_API_KEY 缺失`
+        `API 配置 ${resolved.name} 使用原有配置，但 AI_API_KEY 缺失`
       )
     }
 
@@ -282,14 +567,18 @@ function applyAIConfig(resolved) {
     return
   }
 
-  process.env.AI_API_KEY = modelConfig.apiKey
-  process.env.AI_BASE_URL = modelConfig.baseUrl
-  process.env.AI_MODEL = modelConfig.model
+  // 只应用 API 地址和 API Key。
+  // 不修改 AI_MODEL，模型统一从 GitHub Variables 获取。
+  process.env.AI_API_KEY = apiConfig.apiKey
+  process.env.AI_BASE_URL = apiConfig.baseUrl
 
-  log(`已应用模型配置：${resolved.name}`)
-  log(`AI_BASE_URL：${modelConfig.baseUrl}`)
-  log(`AI_MODEL：${modelConfig.model}`)
+  log(`已应用 API 配置：${resolved.name}`)
+  log(`AI_BASE_URL：${apiConfig.baseUrl}`)
+  log(
+    `AI_MODEL：${process.env.AI_MODEL || 'gpt-4o（默认）'}`
+  )
 }
+
 
 function getConfig() {
   const startDate = validateDate(

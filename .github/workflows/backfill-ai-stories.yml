@@ -28,8 +28,8 @@ on:
         default: '5'
         type: string
 
-      model_config:
-        description: 'AI 模型配置名称；留空使用 bingupdate 的原有模型配置'
+      api_config:
+        description: 'API 配置名称；留空使用 bingupdate 的原有 API 配置'
         required: false
         default: ''
         type: string
@@ -54,7 +54,7 @@ jobs:
       END_DATE: ${{ github.event.inputs.end_date || '' }}
       FORCE: ${{ github.event.inputs.force || 'false' }}
       MAX_ITEMS: ${{ github.event.inputs.max_items || '5' }}
-      MODEL_CONFIG: ${{ github.event.inputs.model_config || '' }}
+      API_CONFIG: ${{ github.event.inputs.api_config || '' }}
 
       # 新增的加密 JSON Secret。
       # 留空时，脚本继续使用旧 AI 配置。
@@ -121,10 +121,10 @@ jobs:
           echo "日期范围：${START_DATE:-不限} 至 ${END_DATE:-不限}"
           echo "强制重新生成：${FORCE:-false}"
           echo "最多成功补充：$MAX_ITEMS 条"
-          if [[ -z "$MODEL_CONFIG" ]]; then
-            echo "模型配置选择：使用 bingupdate 原有模型配置"
+          if [[ -z "$API_CONFIG" ]]; then
+            echo "API 配置选择：使用 bingupdate 原有 API 配置"
           else
-            echo "模型配置选择：$MODEL_CONFIG"
+            echo "API 配置选择：$API_CONFIG"
           fi
 
       - name: 安装依赖
