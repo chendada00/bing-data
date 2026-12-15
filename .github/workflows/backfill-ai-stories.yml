@@ -35,8 +35,8 @@ on:
         type: string
 
       ai_model:
-        description: '本次执行使用的模型名称，例如 gpt-4o、deepseek-chat'
-        required: true
+        description: '本次执行使用的模型名称；留空使用 bingupdate 原有模型配置'
+        required: false
         default: ''
         type: string
 
@@ -121,8 +121,8 @@ jobs:
             exit 1
           fi
 
-          if [[ -z "${AI_MODEL//[[:space:]]/}" ]]; then
-            echo "::error::必须填写 AI 模型名称 ai_model"
+          if [[ -n "${API_CONFIG//[[:space:]]/}" && -z "${AI_MODEL//[[:space:]]/}" ]]; then
+            echo "::error::填写了 API 配置名称 api_config，就必须填写 AI 模型名称 ai_model"
             exit 1
           fi
           echo "输入校验通过。"
