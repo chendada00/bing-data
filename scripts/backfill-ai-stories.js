@@ -25,7 +25,6 @@ const ROOT = process.cwd()
 const DATA_ROOT = path.join(ROOT, 'data')
 
 const DEFAULT_MAX_ITEMS = 5
-const MAX_ITEMS_LIMIT = 30
 const MAX_CONSECUTIVE_FAILURES = 5
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024
 
@@ -302,20 +301,16 @@ function getConfig() {
       : String(process.env.MAX_ITEMS).trim()
 
   if (!/^\d+$/.test(rawMaxItems)) {
-    throw new Error(
-      `MAX_ITEMS 必须是 1 到 ${MAX_ITEMS_LIMIT} 之间的整数`
-    )
+    throw new Error('MAX_ITEMS 必须是正整数')
   }
 
   const requestedMaxItems = Number(rawMaxItems)
 
   if (
-    requestedMaxItems < 1 ||
-    requestedMaxItems > MAX_ITEMS_LIMIT
+    !Number.isSafeInteger(requestedMaxItems) ||
+    requestedMaxItems < 1
   ) {
-    throw new Error(
-      `MAX_ITEMS 必须是 1 到 ${MAX_ITEMS_LIMIT} 之间的整数`
-    )
+    throw new Error('MAX_ITEMS 必须是正整数')
   }
 
   return {
@@ -549,7 +544,7 @@ async function main() {
   log(`扫描月度 JSON：${fileCount} 个`)
   log(`日期范围：${config.startDate || '最早'} 至 ${config.endDate || '最新'}`)
   log(`强制重新生成：${config.force ? '是' : '否'}`)
-  log(`最多成功补充：${config.maxItems} 条（硬上限 ${MAX_ITEMS_LIMIT}）`)
+  log(`本次最多成功补充：${config.maxItems} 条`)
   log(`AI_BASE_URL：${process.env.AI_BASE_URL || 'ai-story.js 默认值'}`)
   log(`AI_MODEL：${process.env.AI_MODEL || 'ai-story.js 默认值'}`)
   log(`候选记录：${records.length} 条`)

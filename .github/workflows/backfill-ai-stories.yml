@@ -23,7 +23,7 @@ on:
         type: boolean
 
       max_items:
-        description: '本次最多成功补充条数（1-30）；留空默认 5'
+        description: '本次最多成功补充条数；填写正整数，留空默认 5'
         required: false
         default: '5'
         type: string
@@ -85,8 +85,8 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [[ ! "$MAX_ITEMS" =~ ^[0-9]+$ ]] || (( MAX_ITEMS < 1 || MAX_ITEMS > 30 )); then
-            echo "::error::MAX_ITEMS 必须是 1 到 30 之间的整数"
+          if [[ ! "$MAX_ITEMS" =~ ^[0-9]+$ ]] || (( MAX_ITEMS < 1 )); then
+            echo "::error::MAX_ITEMS 必须是正整数"
             exit 1
           fi
 
