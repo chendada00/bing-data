@@ -234,9 +234,9 @@ mood 是 AI 视界独立页面的重要分类数据。
 
 三、生成约束
 
-1. mood 数组必须包含 3～4 个关键词。
+1. mood 数组最多包含 5 个关键词，不要求必须达到 3 个。
 2. 第一个关键词必须是 12 个一级分类之一。
-3. 后续 2～3 个关键词由 AI 自由生成。
+3. 后续关键词由 AI 根据图片和文章自由生成。
 4. 二级关键词必须与一级分类具有合理的情感关联。
 5. 不得重复输出同义词或近义词。
 6. 不得将景物名称、颜色、天气、光线等视觉描述作为情绪关键词。
@@ -244,6 +244,9 @@ mood 是 AI 视界独立页面的重要分类数据。
 8. 优先使用简洁、自然、具有辨识度的中文词汇。
 9. 避免创造过于生僻、晦涩或难以理解的词汇。
 10. 不要为了凑足数量而生成空洞或重复的关键词。
+
+如果只能提取出一个或两个准确的情绪关键词，
+直接输出真实、准确的结果，不要为了达到数量要求而强行补充。
 
 四、最终目标
 
@@ -288,7 +291,7 @@ visualElements 用于独立 AI 视界页面的画面意象分类和跨图片检�
 
 提取规则：
 
-1. 选择 3～4 个最值得关注的视觉意象。
+1. 最多选择 5 个最值得关注的视觉意象。
 2. 必须与实际图片存在明确的视觉联系。
 3. 优先选择具体、简洁、具有辨识度的短语。
 4. 尽量采用常见、稳定的中文表达。
@@ -384,7 +387,12 @@ mood：
 总数量为 3～4 个。
 
 visualElements：
-选择 3～4 个具体、准确、有辨识度的视觉意象。
+1. 最多选择 5 个最值得关注的视觉意象。
+2. 不要求必须达到固定数量。
+3. 如果图片中只有少数几个值得提取的意象，
+   直接输出真实、准确的结果。
+4. 不要为了凑数量而重复描述同一个元素。
+5. 不要将图片中不确定的物体强行命名。
 
 最终输出必须符合以上全部要求。
 `
@@ -469,41 +477,64 @@ function validateStory(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('返回内容不是 JSON 对象')
   }
-  const allowed = ['title', 'subtitle', 'story', 'mood', 'visualElements']
-  const unexpected = Object.keys(value).filter(key => !allowed.includes(key))
+
   const title = cleanString(value.title, 40)
   const subtitle = cleanString(value.subtitle, 80)
   const story = cleanString(value.story, 1200)
-  const mood = cleanStringArray(value.mood, 4, 20)
-  const visualElements = cleanStringArray(value.visualElements, 4, 24)
 
-  if (title.length < 2) throw new Error('标题缺失或过短')
-  if (subtitle.length < 4) throw new Error('副标题缺失或过短')
-  if (story.length < 60) throw new Error('故事正文过短')
-  // mood 必须包含 1 个一级分类和 2～3 个二级关键词。
-  if (mood.length < 3 || mood.length > 4) {
-    throw new Error('情绪关键词必须为 3～4 项')
+  // mood 最多保留 5 个，不设置最低数量。
+  const mood = cleanStringArray(value.mood, 5, 20)
+
+  // visualElements 最多保留 5 个，不设置最低数量。
+  const visualElements = cleanStringArray(value.visualElements, 5, 24)
+
+  if (title.length < 2) {
+    throw new Error('标题缺失或过短')
   }
 
-  // 第一个情绪关键词必须是标准一级分类。
+  if (subtitle.length < 4) {
+    throw new Error('副标题缺失或过短')
+  }
+
+  if (!story) {
+    throw new Error('故事正文不能为空')
+  }
+
+  // mood 至少需要一个合法一级分类。
+  if (mood.length < 1) {
+    throw new Error('情绪关键词不能为空，必须包含一级分类')
+  }
+
+  // 第一个关键词必须属于 12 个一级分类。
   if (!ALLOWED_MOOD_CATEGORIES.has(mood[0])) {
     throw new Error(
       `一级情绪分类无效：${mood[0]}；允许的分类：${Array.from(ALLOWED_MOOD_CATEGORIES).join('、')}`
     )
   }
 
-  // 画面意象必须有 3～4 项。
-  if (visualElements.length < 3 || visualElements.length > 4) {
-    throw new Error('画面意象必须为 3～4 项')
+  // 统一换行符，检查正文是否恰好包含两个自然段。
+  const paragraphs = story
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .trim()
+    .split(/\n\s*\n/)
+    .map(item => item.trim())
+    .filter(Boolean)
+
+  if (paragraphs.length !== 2) {
+    throw new Error(
+      `故事正文必须包含两个自然段，当前为 ${paragraphs.length} 段`
+    )
   }
 
-  // 额外字段不写入数据，避免模型偶尔自行扩展 schema。
-  if (unexpected.length) {
-    // 不因额外字段直接失败，保留五个约定字段即可。
+  return {
+    title,
+    subtitle,
+    story: paragraphs.join('\n\n'),
+    mood,
+    visualElements
   }
-  return { title, subtitle, story, mood, visualElements }
 }
-
 async function createImageDataUrl(imageBuffer) {
   const image = await Jimp.read(imageBuffer)
   const resized = image.clone().scaleToFit(1280, 1280).quality(80)
@@ -522,8 +553,8 @@ function buildUserContext({ date, bing }, retry = false) {
     '元数据仅供辅助核对；若与图片不一致，以图片中能确认的视觉事实为准。',
     JSON.stringify(metadata, null, 2),
     retry
-      ? '这是一次格式纠正重试。上次输出未能通过 JSON/字段校验。请重新作答，只输出完整、可解析的 JSON 对象；不得输出解释、Markdown 或额外字段。'
-      : '请严格遵守系统中的事实边界、字段长度和 JSON 格式要求。'
+      ? '这是一次完整重新生成。上一次输出未通过程序校验，请重新观察本条消息中的图片，从头完成视觉理解和文学创作。严格保证正文包含两个自然段，mood 的第一个关键词必须属于 12 个一级分类，mood 和 visualElements 均最多输出 5 个关键词。只输出合法 JSON。'
+      : '请严格遵守系统中的事实边界、文章结构、情绪分类和 JSON 格式要求。'
   ].join('\n\n')
 }
 
