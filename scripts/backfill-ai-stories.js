@@ -404,6 +404,25 @@ function hasExistingStory(item) {
   )
 }
 
+
+/**
+ * 判断 AI 解读是否已经使用当前提示词版本生成。
+ *
+ * 只有同时满足以下条件才跳过：
+ * 1. 已有有效故事内容
+ * 2. promptVersion 与当前提示词版本一致
+ *
+ * 旧版本、缺失版本号、无效故事均需要重新生成。
+ */
+function hasCurrentStory(item, currentPromptVersion) {
+  return (
+    hasExistingStory(item) &&
+    typeof item.aiStory.promptVersion === 'string' &&
+    item.aiStory.promptVersion === currentPromptVersion
+  )
+}
+
+
 function getLocalPreviewPath(config, date) {
   const year = date.slice(0, 4)
   const month = date.slice(5, 7)
@@ -536,11 +555,15 @@ async function main() {
 
   const config = getConfig()
 
-  const { generateWallpaperStory } = require('./ai-story')
+  const {
+    generateWallpaperStory,
+    AI_STORY_PROMPT_VERSION
+  } = require('./ai-story')
   const { records, fileCount } = readRecords(config)
 
   log('========== 历史 AI 解读补充开始 ==========')
   log(`AI 配置：${resolvedAI.name}`)
+  log(`当前提示词版本：${AI_STORY_PROMPT_VERSION}`)
   log(`扫描月度 JSON：${fileCount} 个`)
   log(`日期范围：${config.startDate || '最早'} 至 ${config.endDate || '最新'}`)
   log(`强制重新生成：${config.force ? '是' : '否'}`)
@@ -561,7 +584,10 @@ async function main() {
   for (const record of records) {
     if (successCount >= config.maxItems) break
 
-    if (!config.force && hasExistingStory(record.item)) {
+    if (
+      !config.force &&
+      hasCurrentStory(record.item, AI_STORY_PROMPT_VERSION)
+    ) {
       skippedCount += 1
       processedCount += 1
       continue
@@ -652,5 +678,6 @@ module.exports = {
   getLocalPreviewPath,
   readRecords,
   writeMonthData,
+  hasCurrentStory,
   resolveAIConfig
 }
