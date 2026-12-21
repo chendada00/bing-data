@@ -148,6 +148,7 @@ jobs:
       - name: 补充历史 AI 解读
         run: node scripts/backfill-ai-stories.js
 
+
       - name: 提交历史 AI 解读数据
         if: success()
         shell: bash
@@ -166,4 +167,37 @@ jobs:
 
           git diff --cached --stat
           git commit -m "chore: backfill historical AI wallpaper stories"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+          # 最多尝试推送 5 次
+          MAX_PUSH_ATTEMPTS=5
+          PUSH_SUCCEEDED=false
+
+          for attempt in $(seq 1 "$MAX_PUSH_ATTEMPTS"); do
+            echo "同步远程分支并尝试推送（$attempt/$MAX_PUSH_ATTEMPTS）..."
+
+            # 获取最新远程代码
+            git fetch origin "$GITHUB_REF_NAME"
+
+            # 将本次 AI 提交变基到最新远程代码
+            if ! git rebase "origin/$GITHUB_REF_NAME"; then
+              echo "::error::远程分支存在真实文件冲突，无法自动变基。"
+              git rebase --abort || true
+              exit 1
+            fi
+
+            # 推送
+            if git push origin "HEAD:$GITHUB_REF_NAME"; then
+              PUSH_SUCCEEDED=true
+              echo "AI 解读数据已成功推送。"
+              break
+            fi
+
+            echo "推送失败，重新同步远程分支后重试。"
+            sleep $((attempt * 2))
+          done
+
+          if [[ "$PUSH_SUCCEEDED" != "true" ]]; then
+            echo "::error::连续 $MAX_PUSH_ATTEMPTS 次推送失败。"
+            exit 1
+          fi
+
